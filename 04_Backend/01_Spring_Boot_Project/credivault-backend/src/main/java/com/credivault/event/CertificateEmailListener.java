@@ -1,13 +1,13 @@
 package com.credivault.event;
 
-import com.credivault.entity.Credential;
-import com.credivault.repository.CredentialRepository;
 import com.credivault.service.CertificatePdfService;
 import com.credivault.service.EmailService;
+import com.credivault.service.MailDeliveryException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -20,16 +20,13 @@ public class CertificateEmailListener {
 
     private final CertificatePdfService certificatePdfService;
     private final EmailService emailService;
-    private final CredentialRepository credentialRepository;
 
     public CertificateEmailListener(
             CertificatePdfService certificatePdfService,
-            EmailService emailService,
-            CredentialRepository credentialRepository) {
+            EmailService emailService) {
 
         this.certificatePdfService = certificatePdfService;
         this.emailService = emailService;
-        this.credentialRepository = credentialRepository;
     }
 
     /**
@@ -38,58 +35,51 @@ public class CertificateEmailListener {
      *
      * Email failure will not roll back credential issuance.
      */
-    @TransactionalEventListener(
-            phase = TransactionPhase.AFTER_COMMIT
-    )
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleCredentialIssued(
             CredentialIssuedEvent event) {
 
         try {
-            logger.info(
-                    "Processing certificate email for credential: {}",
-                    event.credentialCode()
-            );
-
-            // Retrieve the issued credential.
-            Credential credential = credentialRepository
-                    .findByCredentialCode(event.credentialCode())
-                    .orElseThrow(() ->
-                            new IllegalStateException(
-                                    "Issued credential not found: "
-                                            + event.credentialCode()
-                            )
-                    );
-
             // Generate the digitally verified PDF.
             byte[] certificatePdf =
                     certificatePdfService.generateCertificate(
                             event.credentialCode()
                     );
 
-            // Retrieve institution name.
-            String institutionName =
-                    credential.getInstitution().getInstitutionName();
-
             // Send certificate to the registered student email.
             emailService.sendCertificateEmail(
                     event.recipientEmail(),
                     event.studentName(),
-                    institutionName,
+                    event.institutionName(),
                     event.credentialCode(),
                     certificatePdf
             );
 
-            logger.info(
-                    "Certificate email sent successfully for credential: {}",
-                    event.credentialCode()
-            );
+        } catch (MailDeliveryException exception) {
+            if (exception.getHttpStatus() != null) {
+                logger.error(
+                        "Certificate email delivery via {} failed with "
+                                + "HTTP status {}: {}. Credential issuance "
+                                + "remains committed.",
+                        exception.getProvider(),
+                        exception.getHttpStatus(),
+                        exception.getMessage()
+                );
+            } else {
+                logger.error(
+                        "Certificate email delivery via {} failed: {}. "
+                                + "Credential issuance remains committed.",
+                        exception.getProvider(),
+                        exception.getMessage()
+                );
+            }
 
         } catch (Exception exception) {
 
             logger.error(
-                    "Certificate email failed for credential {}. "
-                            + "The issued credential remains saved.",
-                    event.credentialCode(),
+                    "Certificate email preparation failed after credential "
+                            + "issuance; issuance remains committed.",
                     exception
             );
         }

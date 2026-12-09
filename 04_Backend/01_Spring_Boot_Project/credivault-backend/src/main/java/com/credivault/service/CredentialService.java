@@ -294,7 +294,8 @@ public class CredentialService {
                 new CredentialIssuedEvent(
                         savedCredential.getCredentialCode(),
                         student.getUser().getEmail(),
-                        student.getUser().getFullName()
+                        student.getUser().getFullName(),
+                        studentInstitution.getInstitutionName()
                 )
         );
 

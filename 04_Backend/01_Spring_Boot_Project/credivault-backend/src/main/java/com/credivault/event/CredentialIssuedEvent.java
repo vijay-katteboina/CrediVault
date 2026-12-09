@@ -3,6 +3,7 @@ package com.credivault.event;
 public record CredentialIssuedEvent(
         String credentialCode,
         String recipientEmail,
-        String studentName
+        String studentName,
+        String institutionName
 ) {
 }

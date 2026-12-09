@@ -2,6 +2,8 @@ package com.credivault.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,7 +20,10 @@ import java.util.UUID;
 @Service
 public class InstitutionLogoStorageService {
 
-    private static final long MAX_FILE_SIZE = 2 * 1024 * 1024;
+    private static final Logger logger =
+            LoggerFactory.getLogger(InstitutionLogoStorageService.class);
+
+    private static final long MAX_FILE_SIZE = 1024 * 1024;
 
     private final Path logoDirectory;
 
@@ -32,7 +37,7 @@ public class InstitutionLogoStorageService {
                 .resolve("institution-logos");
     }
 
-    public String storeLogo(MultipartFile file) {
+    public InstitutionLogoStorageResult storeLogo(MultipartFile file) {
 
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(
@@ -44,12 +49,18 @@ public class InstitutionLogoStorageService {
         if (file.getSize() > MAX_FILE_SIZE) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Logo size must not exceed 2 MB"
+                    "Logo size must not exceed 1 MB"
             );
         }
 
         try {
             byte[] imageBytes = file.getBytes();
+            if (imageBytes.length > MAX_FILE_SIZE) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Logo size must not exceed 1 MB"
+                );
+            }
 
             BufferedImage image = ImageIO.read(
                     new ByteArrayInputStream(imageBytes)
@@ -67,7 +78,7 @@ public class InstitutionLogoStorageService {
             if (extension == null) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Only PNG and JPEG images are supported"
+                        "Only PNG and JPG images are supported"
                 );
             }
 
@@ -77,8 +88,6 @@ public class InstitutionLogoStorageService {
                         "Image dimensions must not exceed 4000 x 4000"
                 );
             }
-
-            Files.createDirectories(logoDirectory);
 
             String fileName = UUID.randomUUID() + "." + extension;
 
@@ -92,14 +101,25 @@ public class InstitutionLogoStorageService {
                 );
             }
 
-            Files.write(
-                    destination,
-                    imageBytes,
-                    StandardOpenOption.CREATE_NEW,
-                    StandardOpenOption.WRITE
-            );
+            try {
+                Files.createDirectories(logoDirectory);
+                Files.write(
+                        destination,
+                        imageBytes,
+                        StandardOpenOption.CREATE_NEW,
+                        StandardOpenOption.WRITE
+                );
+            } catch (IOException exception) {
+                logger.warn(
+                        "Could not cache institution logo on local disk; "
+                                + "the database copy will be used."
+                );
+            }
 
-            return "institution-logos/" + fileName;
+            return new InstitutionLogoStorageResult(
+                    "institution-logos/" + fileName,
+                    imageBytes
+            );
 
         } catch (IOException exception) {
 
@@ -108,6 +128,7 @@ public class InstitutionLogoStorageService {
                     "Unable to store institution logo"
             );
         }
+
     }
 
     private String detectImageExtension(byte[] bytes) {

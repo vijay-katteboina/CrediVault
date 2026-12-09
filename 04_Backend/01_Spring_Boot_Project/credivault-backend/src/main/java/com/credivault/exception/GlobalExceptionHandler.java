@@ -32,6 +32,18 @@ public class GlobalExceptionHandler {
                 .body(response);
     }
 
+    @ExceptionHandler(CertificateGenerationException.class)
+    public ResponseEntity<Map<String, String>> handleCertificateGeneration(
+            CertificateGenerationException exception) {
+
+        return response(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "CERTIFICATE_GENERATION_FAILED",
+                "The certificate could not be generated right now. "
+                        + "Please try again later."
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleUnexpectedException(
             Exception exception) {

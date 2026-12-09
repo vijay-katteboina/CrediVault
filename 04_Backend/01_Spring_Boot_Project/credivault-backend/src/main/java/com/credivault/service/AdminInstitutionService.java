@@ -416,10 +416,11 @@ public class AdminInstitutionService {
 
         String oldLogoPath = institution.getLogoPath();
 
-        String newLogoPath =
+        InstitutionLogoStorageResult storedLogo =
                 institutionLogoStorageService.storeLogo(file);
 
-        institution.setLogoPath(newLogoPath);
+        institution.setLogoPath(storedLogo.path());
+        institution.setLogoBytes(storedLogo.bytes());
 
         Institution savedInstitution =
                 institutionRepository.save(institution);

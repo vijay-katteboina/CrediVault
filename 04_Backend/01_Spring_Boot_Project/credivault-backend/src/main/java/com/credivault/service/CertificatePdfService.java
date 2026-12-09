@@ -3,7 +3,11 @@ package com.credivault.service;
 import com.credivault.entity.Credential;
 import com.credivault.entity.Institution;
 import com.credivault.entity.Student;
+import com.credivault.exception.CertificateGenerationException;
 import com.credivault.repository.CredentialRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -26,6 +30,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import javax.imageio.ImageIO;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,6 +41,9 @@ import java.util.Objects;
 
 @Service
 public class CertificatePdfService {
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(CertificatePdfService.class);
 
     private final CredentialRepository credentialRepository;
     private final HashService hashService;
@@ -77,7 +85,17 @@ public class CertificatePdfService {
      */
     @Transactional(readOnly = true)
     public byte[] generateCertificate(String credentialCode) {
+        try {
+            return generateVerifiedCertificate(credentialCode);
+        } catch (ResponseStatusException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            logger.error("Certificate generation failed.", exception);
+            throw new CertificateGenerationException(exception);
+        }
+    }
 
+    private byte[] generateVerifiedCertificate(String credentialCode) {
         if (credentialCode == null || credentialCode.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -156,24 +174,6 @@ public class CertificatePdfService {
         // Verify SHA-256 integrity.
         String calculatedHash =
                 hashService.sha256(canonicalData);
-                System.out.println(
-        "[CREDIVAULT HASH DIAGNOSTIC] "
-                + "credentialId=" + credential.getCredentialId()
-                + ", calculatedHash=" + calculatedHash
-                + ", storedHash=" + credential.getDataHash()
-                + ", valueTypes="
-                + credential.getCredentialData()
-                        .entrySet()
-                        .stream()
-                        .map(entry ->
-                                entry.getKey() + ":"
-                                        + (entry.getValue() == null
-                                        ? "null"
-                                        : entry.getValue().getClass().getName())
-                        )
-                        .sorted()
-                        .toList()
-);
 
         if (!Objects.equals(
                 calculatedHash,
@@ -433,40 +433,55 @@ public class CertificatePdfService {
             PDPageContentStream content,
             Institution institution) throws IOException {
 
-        String logoPath = institution.getLogoPath();
-
-        if (logoPath == null || logoPath.isBlank()) {
-            return;
+        BufferedImage image = null;
+        byte[] logoBytes = institution.getLogoBytes();
+        if (logoBytes != null && logoBytes.length > 0) {
+            try {
+                image = ImageIO.read(new ByteArrayInputStream(logoBytes));
+            } catch (IOException exception) {
+                logger.warn(
+                        "Could not read the institution logo from the "
+                                + "database; trying the local copy.",
+                        exception
+                );
+            }
         }
-
-        Path imagePath = storageDirectory
-                .resolve(logoPath)
-                .normalize();
-
-        // Prevent path traversal.
-        if (!imagePath.startsWith(storageDirectory)) {
-
-            throw new IllegalStateException(
-                    "Invalid institution logo path"
-            );
-        }
-
-        if (!Files.isRegularFile(imagePath)) {
-
-            throw new IllegalStateException(
-                    "Institution logo file not found"
-            );
-        }
-
-        BufferedImage image = ImageIO.read(
-                imagePath.toFile()
-        );
 
         if (image == null) {
+            String logoPath = institution.getLogoPath();
+            if (logoPath != null && !logoPath.isBlank()) {
+                Path imagePath = storageDirectory
+                        .resolve(logoPath)
+                        .normalize();
 
-            throw new IllegalStateException(
-                    "Unable to read institution logo"
-            );
+                if (!imagePath.startsWith(storageDirectory)) {
+                    logger.warn(
+                            "Ignoring an institution logo path outside "
+                                    + "the configured storage directory."
+                    );
+                } else if (Files.isRegularFile(imagePath)) {
+                    try {
+                        image = ImageIO.read(imagePath.toFile());
+                    } catch (IOException exception) {
+                        logger.warn(
+                                "Could not read the local institution logo.",
+                                exception
+                        );
+                    }
+                }
+            }
+        }
+
+        if (image == null) {
+            if ((logoBytes != null && logoBytes.length > 0)
+                    || (institution.getLogoPath() != null
+                    && !institution.getLogoPath().isBlank())) {
+                logger.warn(
+                        "Institution logo is unavailable; generating "
+                                + "certificate without a logo."
+                );
+            }
+            return;
         }
 
         PDImageXObject logo =

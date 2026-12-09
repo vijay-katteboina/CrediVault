@@ -1,20 +1,14 @@
 package com.credivault.service;
 
-import jakarta.mail.MessagingException;
-import jakarta.mail.internet.MimeMessage;
-
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 @Service
 public class EmailService {
 
-    private final JavaMailSender mailSender;
+    private final MailProvider mailProvider;
 
-    public EmailService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
+    public EmailService(MailProvider mailProvider) {
+        this.mailProvider = mailProvider;
     }
 
     /**
@@ -24,16 +18,7 @@ public class EmailService {
             String recipientEmail,
             String resetLink) {
 
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setTo(recipientEmail);
-            helper.setSubject("CrediVault - Password Reset Request");
-
-            String emailContent = """
+        String emailContent = """
                     <html>
                     <body style="font-family: Arial, sans-serif;
                                  color: #1f2937;">
@@ -92,16 +77,12 @@ public class EmailService {
                     </html>
                     """.formatted(resetLink);
 
-            helper.setText(emailContent, true);
-
-            mailSender.send(message);
-
-        } catch (MessagingException exception) {
-            throw new IllegalStateException(
-                    "Unable to prepare password reset email",
-                    exception
-            );
-        }
+        mailProvider.send(new MailMessage(
+                recipientEmail,
+                "CrediVault - Password Reset Request",
+                emailContent,
+                null
+        ));
     }
 
     /**
@@ -120,19 +101,7 @@ public class EmailService {
             );
         }
 
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setTo(recipientEmail);
-
-            helper.setSubject(
-                    "CrediVault - Your Academic Certificate"
-            );
-
-            String emailContent = """
+        String emailContent = """
                     <html>
                     <body style="font-family: Arial, sans-serif;
                                  color: #1f2937;
@@ -197,26 +166,20 @@ public class EmailService {
                     escapeHtml(credentialCode)
             );
 
-            helper.setText(emailContent, true);
+        String fileName = "CrediVault-Certificate-"
+                + credentialCode.replaceAll("[^a-zA-Z0-9_-]", "_")
+                + ".pdf";
 
-            String fileName = "CrediVault-Certificate-"
-                    + credentialCode.replaceAll("[^a-zA-Z0-9_-]", "_")
-                    + ".pdf";
-
-            helper.addAttachment(
-                    fileName,
-                    new ByteArrayResource(certificatePdf),
-                    "application/pdf"
-            );
-
-            mailSender.send(message);
-
-        } catch (MessagingException exception) {
-            throw new IllegalStateException(
-                    "Unable to prepare certificate email",
-                    exception
-            );
-        }
+        mailProvider.send(new MailMessage(
+                recipientEmail,
+                "CrediVault - Your Academic Certificate",
+                emailContent,
+                new MailMessage.Attachment(
+                        fileName,
+                        "application/pdf",
+                        certificatePdf
+                )
+        ));
     }
 
     /**

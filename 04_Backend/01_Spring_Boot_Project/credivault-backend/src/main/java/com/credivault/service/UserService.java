@@ -3,14 +3,12 @@ package com.credivault.service;
 import com.credivault.dto.RegisterRequest;
 import com.credivault.entity.PasswordResetToken;
 import com.credivault.entity.User;
+import com.credivault.event.PasswordResetEmailEvent;
 import com.credivault.exception.EmailAlreadyRegisteredException;
 import com.credivault.repository.PasswordResetTokenRepository;
 import com.credivault.repository.UserRepository;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.MailException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,18 +25,12 @@ import java.util.Optional;
 @Service
 public class UserService {
 
-    private static final Logger logger =
-            LoggerFactory.getLogger(UserService.class);
-
     private final UserRepository userRepository;
     private final PasswordResetTokenRepository tokenRepository;
     private final PasswordEncoder passwordEncoder;
-    private final EmailService emailService;
+    private final ApplicationEventPublisher eventPublisher;
 
     private final SecureRandom secureRandom = new SecureRandom();
-
-    @Value("${credivault.frontend.url:http://localhost:5173}")
-    private String frontendUrl;
 
     private static final int TOKEN_EXPIRATION_MINUTES = 15;
 
@@ -46,12 +38,12 @@ public class UserService {
             UserRepository userRepository,
             PasswordResetTokenRepository tokenRepository,
             PasswordEncoder passwordEncoder,
-            EmailService emailService) {
+            ApplicationEventPublisher eventPublisher) {
 
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.passwordEncoder = passwordEncoder;
-        this.emailService = emailService;
+        this.eventPublisher = eventPublisher;
     }
 
     // Find user by email
@@ -138,24 +130,9 @@ public class UserService {
 
         tokenRepository.save(resetToken);
 
-        // Construct the frontend reset link.
-        String resetLink =
-                frontendUrl
-                        + "/reset-password?token="
-                        + rawToken;
-
-        // Send reset email.
-        try {
-            emailService.sendPasswordResetEmail(
-                    user.getEmail(),
-                    resetLink
-            );
-        } catch (MailException | IllegalStateException exception) {
-            logger.error(
-                    "Password-reset email delivery failed; preserving the generic response.",
-                    exception
-            );
-        }
+        eventPublisher.publishEvent(
+                new PasswordResetEmailEvent(user.getEmail(), rawToken)
+        );
     }
 
     // Reset password using a valid token

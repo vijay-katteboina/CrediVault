@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.time.LocalDateTime;
 
 @Entity
@@ -39,6 +41,10 @@ public class Institution {
 
     @Column(name = "logo_path", length = 500)
     private String logoPath;
+
+    @Column(name = "logo_bytes", columnDefinition = "bytea")
+    @JsonIgnore
+    private byte[] logoBytes;
 
     @Column(name = "signatory_name", length = 150)
     private String signatoryName;
@@ -111,6 +117,14 @@ public class Institution {
 
     public void setLogoPath(String logoPath) {
         this.logoPath = logoPath;
+    }
+
+    public byte[] getLogoBytes() {
+        return logoBytes;
+    }
+
+    public void setLogoBytes(byte[] logoBytes) {
+        this.logoBytes = logoBytes;
     }
 
     public String getSignatoryName() {
